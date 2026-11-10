@@ -528,11 +528,11 @@ export default function Home() {
   const [readToday, setReadToday] = useState(false)
 
   // 이번 주 인기 책 — 수동 업데이트
-  const POPULAR_UPDATED = '2026.11.3'
+  const POPULAR_UPDATED = '2026.11.10'
   const POPULAR_BOOKS = [
-    { rank: 1, title: '수족관', author: '유래혁' },
-    { rank: 2, title: '스토너', author: '존 윌리엄스' },
-    { rank: 3, title: '위저드 베이커리', author: '구병모' },
+    { rank: 1, title: '눈물을 마시는 새 2', author: '이영도' },
+    { rank: 2, title: '모순', author: '양귀자' },
+    { rank: 3, title: '한국사 이상현상 연구원', author: '최인서' },
   ]
   const [randomReceipt, setRandomReceipt] = useState(null)
   const [randomNote, setRandomNote] = useState(null)
@@ -563,23 +563,13 @@ export default function Home() {
   }, [])
 
   // 화면 전환 시 가상 페이지뷰 전송 (SPA → GA 화면별 추적)
+  // authState를 문자열로 고정해 user 객체 교체(토큰 갱신 등)로 인한 중복 전송 방지
+  const authState = loading ? 'loading' : (user ? 'user' : (isGuest ? 'guest' : 'anon'))
+  const lastPageRef = useRef(null)
+
   useEffect(() => {
     if (typeof gtag === 'undefined') return
-    if (loading) return
-
-    const send = (path, title) => {
-      gtag('event', 'page_view', {
-        page_path: path,
-        page_title: title,
-        page_location: window.location.origin + path,
-      })
-    }
-
-    // 로그인 안 한 상태 → 로그인 화면으로 별도 집계
-    if (!user && !isGuest) {
-      send('/login', 'STOCKED — 로그인')
-      return
-    }
+    if (authState === 'loading') return
 
     const PATHS = {
       home: { path: '/home', title: 'STOCKED — 홈' },
@@ -590,10 +580,22 @@ export default function Home() {
       form: { path: '/receipt-form', title: 'STOCKED — 영수증 발급' },
       receipt: { path: '/receipt', title: 'STOCKED — 영수증' },
     }
-    const p = PATHS[view]
+
+    const p = authState === 'anon'
+      ? { path: '/login', title: 'STOCKED — 로그인' }
+      : PATHS[view]
     if (!p) return
-    send(p.path, p.title)
-  }, [view, user, isGuest, loading])
+
+    // 같은 화면 연속 전송 차단
+    if (lastPageRef.current === p.path) return
+    lastPageRef.current = p.path
+
+    gtag('event', 'page_view', {
+      page_path: p.path,
+      page_title: p.title,
+      page_location: window.location.origin + p.path,
+    })
+  }, [view, authState])
 
   const checkOnboarding = () => {
     if (!localStorage.getItem('stocked_onboarding_seen')) setShowOnboarding(true)
@@ -1322,7 +1324,7 @@ export default function Home() {
 
         {/* 하단 */}
         <div style={{ textAlign: 'center', padding: '8px 0 32px', fontSize: 10, color: C.faint, fontFamily: C.font }}>
-          © kimsogenie · v.1.6.3
+          © kimsogenie · v.1.6.4
         </div>
       </div>
     )
@@ -1425,7 +1427,7 @@ export default function Home() {
         )}
 
         <div style={{ textAlign: 'center', padding: '24px 20px 8px', fontSize: 13, color: C.muted, fontFamily: C.mono, letterSpacing: '0.08em' }}>
-          © kimsogenie · v.1.6.3
+          © kimsogenie · v.1.6.4
         </div>
         <div style={{ textAlign: 'center', paddingBottom: 24 }}>
           <button onClick={() => setErrorModal(true)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 11, color: C.faint, fontFamily: C.mono, letterSpacing: '0.06em', textDecoration: 'underline' }}>
