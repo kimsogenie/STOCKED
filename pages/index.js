@@ -528,11 +528,9 @@ export default function Home() {
   const [readToday, setReadToday] = useState(false)
 
   // 이번 주 인기 책 — 수동 업데이트
-  const POPULAR_UPDATED = '2026.11.10'
+  const POPULAR_UPDATED = '2026.11.16'
   const POPULAR_BOOKS = [
-    { rank: 1, title: '눈물을 마시는 새 2', author: '이영도' },
-    { rank: 2, title: '모순', author: '양귀자' },
-    { rank: 3, title: '한국사 이상현상 연구원', author: '최인서' },
+    { rank: 1, title: '이상한 지도', author: '우케쓰' },
   ]
   const [randomReceipt, setRandomReceipt] = useState(null)
   const [randomNote, setRandomNote] = useState(null)
