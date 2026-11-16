@@ -530,7 +530,9 @@ export default function Home() {
   // 이번 주 인기 책 — 수동 업데이트
   const POPULAR_UPDATED = '2026.11.16'
   const POPULAR_BOOKS = [
-    { rank: 1, title: '이상한 지도', author: '우케쓰' },
+    { rank: 1, title: '절창', author: '구병모' },
+    { rank: 2, title: '천 개의 파랑', author: '천선란' },
+    { rank: 3, title: '모순', author: '양귀자' },
   ]
   const [randomReceipt, setRandomReceipt] = useState(null)
   const [randomNote, setRandomNote] = useState(null)
@@ -1300,12 +1302,16 @@ export default function Home() {
           {/* 이번 주 인기 책 */}
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, color: C.text, fontFamily: C.font }}>🏆 이번 주 STOCKED 인기 책</div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: C.text, fontFamily: C.font }}>🏆 가장 많이 꽂힌 책</div>
               <div style={{ fontSize: 10, color: C.faint, fontFamily: C.font }}>{POPULAR_UPDATED} 기준</div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-              {POPULAR_BOOKS.map(b => (
-                <div key={b.rank} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', background: C.bgShelf, borderRadius: b.rank === 1 ? '8px 8px 0 0' : b.rank === 3 ? '0 0 8px 8px' : 0 }}>
+              {POPULAR_BOOKS.map((b, i) => {
+                const isFirst = i === 0
+                const isLast = i === POPULAR_BOOKS.length - 1
+                const radius = isFirst && isLast ? 8 : isFirst ? '8px 8px 0 0' : isLast ? '0 0 8px 8px' : 0
+                return (
+                <div key={b.rank} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', background: C.bgShelf, borderRadius: radius }}>
                   <div style={{ fontSize: b.rank === 1 ? 20 : 14, fontWeight: 700, color: b.rank === 1 ? '#E8A020' : C.muted, fontFamily: C.font, minWidth: 24, textAlign: 'center' }}>
                     {b.rank === 1 ? '🥇' : b.rank === 2 ? '🥈' : '🥉'}
                   </div>
@@ -1314,7 +1320,8 @@ export default function Home() {
                     <div style={{ fontSize: 11, color: C.muted, fontFamily: C.font }}>{b.author}</div>
                   </div>
                 </div>
-              ))}
+                )
+              })}
             </div>
           </div>
 
@@ -1322,7 +1329,7 @@ export default function Home() {
 
         {/* 하단 */}
         <div style={{ textAlign: 'center', padding: '8px 0 32px', fontSize: 10, color: C.faint, fontFamily: C.font }}>
-          © kimsogenie · v.1.6.4
+          © kimsogenie · v.1.6.6
         </div>
       </div>
     )
@@ -1425,7 +1432,7 @@ export default function Home() {
         )}
 
         <div style={{ textAlign: 'center', padding: '24px 20px 8px', fontSize: 13, color: C.muted, fontFamily: C.mono, letterSpacing: '0.08em' }}>
-          © kimsogenie · v.1.6.4
+          © kimsogenie · v.1.6.6
         </div>
         <div style={{ textAlign: 'center', paddingBottom: 24 }}>
           <button onClick={() => setErrorModal(true)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 11, color: C.faint, fontFamily: C.mono, letterSpacing: '0.06em', textDecoration: 'underline' }}>
