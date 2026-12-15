@@ -470,6 +470,8 @@ export default function Home() {
   const [loading, setLoading] = useState(true)
   const [showOnboarding, setShowOnboarding] = useState(false)
   const [showGuestNotice, setShowGuestNotice] = useState(true)
+  const [showGuestPrompt, setShowGuestPrompt] = useState(false)
+  const [migrating, setMigrating] = useState(false)
   const [selectedBook, setSelectedBook] = useState(null)
   const [selectedReceipt, setSelectedReceipt] = useState(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -543,19 +545,83 @@ export default function Home() {
   const [savingShelf, setSavingShelf] = useState(false)
   const [quoteQuery, setQuoteQuery] = useState('')
 
+  // 로그인/가입 이벤트 중복 전송 방지 (onAuthStateChange는 토큰 갱신마다 호출됨)
+  const authFiredRef = useRef(false)
+
+  // 게스트로 쌓은 책을 로그인 계정으로 옮기기
+  // getSession()과 onAuthStateChange가 둘 다 호출할 수 있어 중복 실행 차단
+  const migrateRef = useRef(false)
+  const migrateGuestBooks = async (uid) => {
+    if (migrateRef.current) return
+    migrateRef.current = true
+    let pending = null, saved = null
+    try {
+      pending = localStorage.getItem('stocked_guest_pending')
+      saved = localStorage.getItem('stocked_books')
+    } catch { return }
+    if (!pending || !saved) return
+
+    let guestBooks = []
+    try { guestBooks = JSON.parse(saved) } catch { guestBooks = [] }
+    if (!Array.isArray(guestBooks) || guestBooks.length === 0) {
+      try { localStorage.removeItem('stocked_guest_pending'); localStorage.removeItem('stocked_books') } catch {}
+      return
+    }
+
+    setMigrating(true)
+    const base = Date.now()
+    const rows = guestBooks.map((b, i) => ({
+      id: base + i,
+      user_id: uid,
+      title: b.title || '',
+      author: b.author || '',
+      publisher: b.publisher || '',
+      thumbnail: b.thumbnail || '',
+      read_date: b.readDate || '',
+      start_date: b.startDate || '',
+      pages: b.pages || 0,
+      h: b.h, bg: b.bg, spine_text: b.spineText, fp: b.fp,
+      receipts: b.receipts || [],
+      status: b.status || 'read',
+      rating: b.rating || 0,
+      review: b.review || '',
+    }))
+
+    const { error } = await supabase.from('books').insert(rows)
+    setMigrating(false)
+    if (error) { migrateRef.current = false; return }  // 실패 시 localStorage 유지
+
+    try {
+      localStorage.removeItem('stocked_books')
+      localStorage.removeItem('stocked_guest_pending')
+      localStorage.removeItem('stocked_guest_prompt_seen')
+    } catch {}
+    if (typeof gtag !== 'undefined') {
+      gtag('event', 'migrate_guest_books', { book_count: rows.length })
+    }
+  }
+
   useEffect(() => {
     loadRandomReceipt()
     loadRandomNote()
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) { setUser(session.user); loadBooks(session.user.id); loadStreak(session.user.id); checkOnboarding() }
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
+      if (session?.user) {
+        setUser(session.user)
+        await migrateGuestBooks(session.user.id)
+        loadBooks(session.user.id); loadStreak(session.user.id); checkOnboarding()
+      }
       else setLoading(false)
     })
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
       if (session?.user) {
-        const isNew = !user
-        setUser(session.user); setIsGuest(false); loadBooks(session.user.id); loadStreak(session.user.id); checkOnboarding()
-        if (isNew && typeof gtag !== 'undefined') {
-          gtag('event', _event === 'SIGNED_IN' ? 'login' : 'sign_up', { method: 'Google' })
+        setUser(session.user); setIsGuest(false); setShowGuestPrompt(false)
+        await migrateGuestBooks(session.user.id)
+        loadBooks(session.user.id); loadStreak(session.user.id); checkOnboarding()
+        if (!authFiredRef.current && typeof gtag !== 'undefined') {
+          authFiredRef.current = true
+          const created = session.user.created_at ? new Date(session.user.created_at).getTime() : 0
+          const isNewUser = created > 0 && (Date.now() - created) < 60000
+          gtag('event', isNewUser ? 'sign_up' : 'login', { method: 'Google' })
         }
       }
       else { setUser(null); setBooks([]); setLoading(false) }
@@ -660,13 +726,19 @@ export default function Home() {
   const enterAsGuest = () => {
     if (typeof gtag !== 'undefined') gtag('event', 'guest_mode')
     setIsGuest(true)
-    const saved = localStorage.getItem('stocked_books')
-    if (saved) setBooks(JSON.parse(saved))
+    try {
+      localStorage.setItem('stocked_guest_pending', '1')
+      const saved = localStorage.getItem('stocked_books')
+      if (saved) setBooks(JSON.parse(saved))
+    } catch {}
     checkOnboarding()
     setLoading(false)
   }
 
-  const logout = async () => { await supabase.auth.signOut(); setIsGuest(false) }
+  const logout = async () => {
+    try { localStorage.removeItem('stocked_guest_pending') } catch {}
+    await supabase.auth.signOut(); setIsGuest(false); setShowGuestPrompt(false)
+  }
 
   const handleSearch = async () => {
     if (!searchQuery.trim()) return
@@ -746,7 +818,13 @@ export default function Home() {
     if (isGuest) {
       const updated = [...books, newBook]
       setBooks(updated)
-      localStorage.setItem('stocked_books', JSON.stringify(updated))
+      try {
+        localStorage.setItem('stocked_books', JSON.stringify(updated))
+        if (updated.length >= 2 && !localStorage.getItem('stocked_guest_prompt_seen')) {
+          setShowGuestPrompt(true)
+          if (typeof gtag !== 'undefined') gtag('event', 'guest_login_prompt_shown', { book_count: updated.length })
+        }
+      } catch {}
     } else {
       await supabase.from('books').insert({
         id: newBook.id, user_id: user.id, title: newBook.title, author: newBook.author,
@@ -985,19 +1063,32 @@ export default function Home() {
     return (
       <div style={{ maxWidth: 480, margin: '0 auto', minHeight: '100vh', background: C.bg, display: 'flex', flexDirection: 'column' }}>
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: '48px 32px 40px' }}>
-          <div style={{ marginBottom: 28 }}>
+          <div style={{ marginBottom: 20 }}>
             <img src="/logo.png" alt="STOCKED" style={{ height: 28, marginBottom: 10, objectFit: 'contain' }} />
             <div style={{ fontSize: 22, fontWeight: 700, color: C.text, fontFamily: C.font, lineHeight: 1.35, marginBottom: 6 }}>
               읽은 책을 서재에 꽂고<br />명대사를 영수증으로
             </div>
             <div style={{ fontSize: 12, color: C.muted, fontFamily: C.font, lineHeight: 1.7 }}>
-              책 한 권 한 권을 기록하고,<br />기억하고 싶은 문장을 영수증으로 저장하세요.
+              가입 없이 먼저 써보세요.<br />나중에 로그인하면 기록이 그대로 옮겨져요.
+            </div>
+          </div>
+
+          {/* 게스트 진입 — 주 버튼 */}
+          <div style={{ width: '100%', marginBottom: 24 }}>
+            <button
+              onClick={enterAsGuest}
+              style={{ ...btnSolid, padding: '16px 12px', fontSize: 14, fontWeight: 600 }}
+            >
+              바로 시작하기
+            </button>
+            <div style={{ fontSize: 11, color: C.faint, textAlign: 'center', fontFamily: C.font, marginTop: 8 }}>
+              가입 없이 책 한 권 꽂아보기
             </div>
           </div>
 
           {/* 랜덤 영수증 */}
           {rr && (
-            <div style={{ marginBottom: 28, transform: 'rotate(-1.2deg)' }}>
+            <div style={{ marginBottom: 24, transform: 'rotate(-1.2deg)' }}>
               <div style={{ fontSize: 9, letterSpacing: '0.15em', color: C.faint, fontFamily: C.mono, marginBottom: 6, textAlign: 'center' }}>누군가의 영수증</div>
               <div style={{ background: '#fff', border: `0.5px solid ${C.border}`, borderRadius: 3, padding: '18px 16px', fontFamily: C.receipt, boxShadow: '2px 4px 16px rgba(0,0,0,0.08)' }}>
                 <div style={{ textAlign: 'center', fontSize: 10, letterSpacing: '0.25em', color: '#ccc', marginBottom: 10 }}>° ✦ ☆ ✦ °</div>
@@ -1019,17 +1110,20 @@ export default function Home() {
             </div>
           )}
 
-          <div style={{ width: '100%', marginBottom: 10 }}>
-            <button onClick={loginWithGoogle} style={{ ...btnOutline, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
-              <svg width="18" height="18" viewBox="0 0 18 18"><path d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.875 2.684-6.615z" fill="#4285F4"/><path d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z" fill="#34A853"/><path d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z" fill="#FBBC05"/><path d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 6.29C4.672 4.163 6.656 3.58 9 3.58z" fill="#EA4335"/></svg>
-              Google로 로그인
+          {/* 기존 이용자 — 보조 링크 */}
+          <div style={{ width: '100%', textAlign: 'center' }}>
+            <button
+              onClick={loginWithGoogle}
+              style={{
+                background: 'none', border: 'none', cursor: 'pointer', padding: '8px 4px',
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7,
+                fontSize: 12, color: C.muted, fontFamily: C.font, textDecoration: 'underline',
+                textUnderlineOffset: 3,
+              }}
+            >
+              <svg width="14" height="14" viewBox="0 0 18 18"><path d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.875 2.684-6.615z" fill="#4285F4"/><path d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z" fill="#34A853"/><path d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z" fill="#FBBC05"/><path d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 6.29C4.672 4.163 6.656 3.58 9 3.58z" fill="#EA4335"/></svg>
+              이미 서재가 있어요 · Google 로그인
             </button>
-          </div>
-          <div style={{ width: '100%', marginBottom: 20 }}>
-            <button onClick={enterAsGuest} style={btnSolid}>로그인 없이 이용하기</button>
-          </div>
-          <div style={{ fontSize: 11, color: C.faint, textAlign: 'center', fontFamily: C.font, lineHeight: 1.9 }}>
-            로그인하면 어느 기기에서든 내 서재를 볼 수 있어요
           </div>
         </div>
       </div>
@@ -1332,7 +1426,7 @@ export default function Home() {
 
         {/* 하단 */}
         <div style={{ textAlign: 'center', padding: '8px 0 32px', fontSize: 10, color: C.faint, fontFamily: C.font }}>
-          © kimsogenie · v.1.7.0
+          © kimsogenie · v.1.8.0
         </div>
       </div>
     )
@@ -1358,6 +1452,38 @@ export default function Home() {
           <meta name="apple-mobile-web-app-title" content="STOCKED" />
         </Head>
         {showOnboarding && <OnboardingModal onClose={handleOnboardingClose} />}
+        {showGuestPrompt && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9998, padding: 28 }}>
+            <div style={{ background: C.bg, border: `0.5px solid ${C.border}`, borderRadius: 4, padding: '28px 24px', maxWidth: 320, width: '100%', boxShadow: '0 8px 32px rgba(0,0,0,0.18)' }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: C.text, fontFamily: C.font, lineHeight: 1.5, marginBottom: 10 }}>
+                벌써 {books.length}권을 꽂으셨네요
+              </div>
+              <div style={{ fontSize: 12, color: C.muted, fontFamily: C.font, lineHeight: 1.8, marginBottom: 20 }}>
+                지금 기록은 이 기기에만 저장돼요.<br />
+                로그인하면 지금까지 꽂은 책이 그대로 옮겨지고,<br />
+                다른 기기에서도 볼 수 있어요.
+              </div>
+              <button
+                onClick={() => { try { localStorage.setItem('stocked_guest_prompt_seen', '1') } catch {}; loginWithGoogle() }}
+                style={{ ...btnSolid, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9, marginBottom: 8 }}
+              >
+                <svg width="16" height="16" viewBox="0 0 18 18"><path d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.875 2.684-6.615z" fill="#4285F4"/><path d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z" fill="#34A853"/><path d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z" fill="#FBBC05"/><path d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 6.29C4.672 4.163 6.656 3.58 9 3.58z" fill="#EA4335"/></svg>
+                Google로 로그인하고 옮기기
+              </button>
+              <button
+                onClick={() => { try { localStorage.setItem('stocked_guest_prompt_seen', '1') } catch {}; setShowGuestPrompt(false) }}
+                style={{ width: '100%', padding: '10px', fontSize: 12, color: C.faint, background: 'none', border: 'none', cursor: 'pointer', fontFamily: C.font }}
+              >
+                나중에 할게요
+              </button>
+            </div>
+          </div>
+        )}
+        {migrating && (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(245,242,236,0.9)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
+            <div style={{ fontSize: 13, color: C.text, fontFamily: C.font }}>기록을 계정으로 옮기는 중…</div>
+          </div>
+        )}
         <div style={{ padding: '20px 20px 16px', borderBottom: `0.5px solid ${C.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <img src="/logo.png" alt="STOCKED" style={{ height: 28, objectFit: 'contain' }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -1380,7 +1506,7 @@ export default function Home() {
         {isGuest && showGuestNotice && (
           <div style={{ padding: '10px 44px 10px 20px', background: '#FCE6B7', borderBottom: `0.5px solid ${C.border}`, position: 'relative' }}>
             <div style={{ fontSize: 12, color: '#6B4A10', fontFamily: C.font, textAlign: 'center' }}>
-              현재 기기에만 저장돼요 · <span style={{ textDecoration: 'underline', cursor: 'pointer' }} onClick={loginWithGoogle}>로그인하면 어디서든 볼 수 있어요</span>
+              현재 기기에만 저장돼요 · <span style={{ textDecoration: 'underline', cursor: 'pointer' }} onClick={loginWithGoogle}>로그인하면 그대로 옮겨져요</span>
             </div>
             <button
               onClick={() => setShowGuestNotice(false)}
@@ -1436,7 +1562,7 @@ export default function Home() {
         )}
 
         <div style={{ textAlign: 'center', padding: '24px 20px 8px', fontSize: 13, color: C.muted, fontFamily: C.mono, letterSpacing: '0.08em' }}>
-          © kimsogenie · v.1.7.0
+          © kimsogenie · v.1.8.0
         </div>
         <div style={{ textAlign: 'center', paddingBottom: 24 }}>
           <button onClick={() => setErrorModal(true)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 11, color: C.faint, fontFamily: C.mono, letterSpacing: '0.06em', textDecoration: 'underline' }}>
