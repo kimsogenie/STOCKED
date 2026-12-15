@@ -541,6 +541,7 @@ export default function Home() {
   const receiptRef = useRef(null)
   const shelfRef = useRef(null)
   const [savingShelf, setSavingShelf] = useState(false)
+  const [quoteQuery, setQuoteQuery] = useState('')
 
   useEffect(() => {
     loadRandomReceipt()
@@ -575,6 +576,7 @@ export default function Home() {
       home: { path: '/home', title: 'STOCKED — 홈' },
       library: { path: '/library', title: 'STOCKED — 내 서재' },
       wishlist: { path: '/wishlist', title: 'STOCKED — 위시리스트' },
+      quotes: { path: '/quotes', title: 'STOCKED — 명대사 찾기' },
       search: { path: '/search', title: 'STOCKED — 책 추가' },
       detail: { path: '/book', title: 'STOCKED — 책 상세' },
       form: { path: '/receipt-form', title: 'STOCKED — 영수증 발급' },
@@ -1141,6 +1143,7 @@ export default function Home() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px', borderBottom: `0.5px solid ${C.border}` }}>
           <img src="/logo.png" alt="STOCKED" style={{ height: 24, objectFit: 'contain' }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <button onClick={() => { setQuoteQuery(''); setView('quotes') }} style={{ fontSize: 17, color: C.muted, background: 'none', border: 'none', cursor: 'pointer' }}>🔍</button>
             <button onClick={() => setView('wishlist')} style={{ fontSize: 18, color: C.muted, background: 'none', border: 'none', cursor: 'pointer', position: 'relative' }}>
               🛒
               {books.filter(b => b.status === 'want').length > 0 && (
@@ -1329,7 +1332,7 @@ export default function Home() {
 
         {/* 하단 */}
         <div style={{ textAlign: 'center', padding: '8px 0 32px', fontSize: 10, color: C.faint, fontFamily: C.font }}>
-          © kimsogenie · v.1.6.6
+          © kimsogenie · v.1.7.0
         </div>
       </div>
     )
@@ -1359,6 +1362,7 @@ export default function Home() {
           <img src="/logo.png" alt="STOCKED" style={{ height: 28, objectFit: 'contain' }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <button onClick={() => setView('home')} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 20, color: C.muted, lineHeight: 1 }}>🏠</button>
+            <button onClick={() => { setQuoteQuery(''); setView('quotes') }} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 17, color: C.muted, lineHeight: 1 }}>🔍</button>
             <button onClick={() => setView('wishlist')} style={{ fontSize: 18, color: C.muted, background: 'none', border: 'none', cursor: 'pointer', position: 'relative' }}>
               🛒
               {books.filter(b => b.status === 'want').length > 0 && (
@@ -1432,7 +1436,7 @@ export default function Home() {
         )}
 
         <div style={{ textAlign: 'center', padding: '24px 20px 8px', fontSize: 13, color: C.muted, fontFamily: C.mono, letterSpacing: '0.08em' }}>
-          © kimsogenie · v.1.6.6
+          © kimsogenie · v.1.7.0
         </div>
         <div style={{ textAlign: 'center', paddingBottom: 24 }}>
           <button onClick={() => setErrorModal(true)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 11, color: C.faint, fontFamily: C.mono, letterSpacing: '0.06em', textDecoration: 'underline' }}>
@@ -1443,6 +1447,128 @@ export default function Home() {
     )
   }
 
+
+  if (view === 'quotes') {
+    // 모든 영수증의 명대사를 평탄화
+    const allQuotes = books.flatMap(b =>
+      (b.receipts || []).flatMap(r =>
+        (r.quotes || [])
+          .filter(q => q.text && q.text.trim())
+          .map(q => ({ text: q.text, page: q.page, book: b, receipt: r }))
+      )
+    )
+
+    const q = quoteQuery.trim()
+    const results = q
+      ? allQuotes.filter(item =>
+          item.text.toLowerCase().includes(q.toLowerCase()) ||
+          (item.book.title || '').toLowerCase().includes(q.toLowerCase()) ||
+          (item.book.author || '').toLowerCase().includes(q.toLowerCase())
+        )
+      : []
+
+    const SUGGESTED = ['사랑', '시간', '기억', '마음', '혼자', '여름', '죽음', '괜찮']
+
+    // 검색어 하이라이트
+    const highlight = (text) => {
+      if (!q) return text
+      const lower = text.toLowerCase()
+      const lq = q.toLowerCase()
+      const parts = []
+      let i = 0
+      while (i < text.length) {
+        const found = lower.indexOf(lq, i)
+        if (found === -1) { parts.push(text.slice(i)); break }
+        if (found > i) parts.push(text.slice(i, found))
+        parts.push(
+          <mark key={found} style={{ background: '#FCE6B7', color: C.text, padding: '0 1px', borderRadius: 2 }}>
+            {text.slice(found, found + q.length)}
+          </mark>
+        )
+        i = found + q.length
+      }
+      return parts
+    }
+
+    return (
+      <div style={{ maxWidth: 480, margin: '0 auto', minHeight: '100vh', background: C.bg }}>
+        <NavBar onBack={() => { setQuoteQuery(''); setView('home') }} title="명대사 찾기" right="" />
+
+        <div style={{ padding: '16px 20px 8px' }}>
+          <input
+            value={quoteQuery}
+            onChange={e => setQuoteQuery(e.target.value)}
+            placeholder="단어로 내 문장 찾기"
+            autoFocus
+            style={{ ...inputStyle, fontSize: 14 }}
+          />
+          <div style={{ fontSize: 11, color: C.faint, fontFamily: C.font, marginTop: 8 }}>
+            내가 남긴 명대사 {allQuotes.length}개에서 찾아요
+          </div>
+        </div>
+
+        {/* 추천 키워드 */}
+        {!q && (
+          <div style={{ padding: '12px 20px' }}>
+            <div style={{ fontSize: 10, letterSpacing: '0.1em', color: C.muted, fontFamily: C.font, marginBottom: 10 }}>이런 단어는 어때요</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {SUGGESTED.map(k => (
+                <button key={k} onClick={() => setQuoteQuery(k)} style={{
+                  background: 'transparent', border: `0.5px solid ${C.borderMid}`, borderRadius: 20,
+                  padding: '6px 13px', fontSize: 12, color: C.text, cursor: 'pointer', fontFamily: C.font,
+                }}>{k}</button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* 결과 */}
+        <div style={{ padding: '8px 20px 40px' }}>
+          {q && (
+            <div style={{ fontSize: 11, color: C.muted, fontFamily: C.font, marginBottom: 14 }}>
+              {results.length > 0 ? `${results.length}개 찾았어요` : '찾은 문장이 없어요'}
+            </div>
+          )}
+
+          {q && results.length === 0 && (
+            <div style={{ textAlign: 'center', padding: '40px 20px', color: C.muted, fontFamily: C.font }}>
+              <div style={{ fontSize: 32, marginBottom: 12 }}>🔍</div>
+              <div style={{ fontSize: 13 }}>『{q}』이 담긴 문장이 없어요</div>
+              <div style={{ fontSize: 11, color: C.faint, marginTop: 6 }}>다른 단어로 찾아보세요</div>
+            </div>
+          )}
+
+          {results.map((item, i) => (
+            <div key={i}
+              onClick={() => { setSelectedBook(item.book); setSelectedReceipt(item.receipt); setView('receipt') }}
+              style={{
+                background: '#fff', border: `0.5px solid ${C.border}`, borderRadius: 3,
+                padding: '16px 14px', marginBottom: 10, cursor: 'pointer',
+                boxShadow: '1px 2px 6px rgba(0,0,0,0.04)',
+              }}>
+              <div style={{ fontSize: 13, color: C.text, fontFamily: C.font, lineHeight: 1.8, marginBottom: 10 }}>
+                {highlight(item.text)}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: `0.5px dashed ${C.border}`, paddingTop: 8 }}>
+                <div style={{ fontSize: 11, color: C.muted, fontFamily: C.font, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>
+                  {item.book.title}{item.book.author ? ` / ${item.book.author}` : ''}
+                </div>
+                {item.page && <div style={{ fontSize: 10, color: C.faint, fontFamily: C.font, flexShrink: 0, marginLeft: 8 }}>p.{item.page}</div>}
+              </div>
+            </div>
+          ))}
+
+          {!q && allQuotes.length === 0 && (
+            <div style={{ textAlign: 'center', padding: '40px 20px', color: C.muted, fontFamily: C.font }}>
+              <div style={{ fontSize: 32, marginBottom: 12 }}>🧾</div>
+              <div style={{ fontSize: 13 }}>아직 남긴 명대사가 없어요</div>
+              <div style={{ fontSize: 11, color: C.faint, marginTop: 6 }}>책 상세에서 영수증을 발급해보세요</div>
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
 
   if (view === 'wishlist') {
     const wishBooks = books.filter(b => b.status === 'want')
@@ -1919,7 +2045,7 @@ export default function Home() {
     const hasNext = idx < b.receipts.length - 1
     return (
       <div style={{ maxWidth: 480, margin: '0 auto', minHeight: '100vh', background: C.bg }}>
-        <NavBar onBack={() => setView('detail')} title="RECEIPT" right="" />
+        <NavBar onBack={() => setView(quoteQuery ? 'quotes' : 'detail')} title="RECEIPT" right="" />
         {/* 이전/다음 네비게이션 */}
         {b.receipts.length > 1 && (
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 20px', borderBottom: `0.5px solid ${C.border}` }}>
