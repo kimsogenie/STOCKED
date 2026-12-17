@@ -157,7 +157,7 @@ function BookSpine({ b, onClick }) {
   )
 }
 
-function Barcode({ seed }) {
+function Barcode({ seed, color }) {
   const bars = []
   let x = 0
   for (let i = 0; i < 52; i++) {
@@ -169,7 +169,7 @@ function Barcode({ seed }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'center', width: '100%' }}>
       <svg viewBox={`0 0 ${x} 34`} width="200" height="34" style={{ display: 'block' }}>
-        {bars.map((b, i) => <rect key={i} x={b.x} y={0} width={b.w} height={34} fill="#1A1A1A" />)}
+        {bars.map((b, i) => <rect key={i} x={b.x} y={0} width={b.w} height={34} fill={color || "#1A1A1A"} />)}
       </svg>
     </div>
   )
@@ -495,6 +495,11 @@ export default function Home() {
     { value: 'ref',      label: '※·※',   display: '※ · · · ※' },
     { value: 'dots',     label: '∴·∴',   display: '∴ · · · ∴' },
     { value: 'quote',    label: '❝·❞',   display: '❝ · · · ❞' },
+    // 크리스마스 한정 — 선택 화면에서만 숨기고 배열에는 영구 보존
+    // (빼버리면 과거 영수증이 기본 장식으로 되돌아감)
+    { value: 'snow',     label: '❄·❄',   display: '❄ · · · ❄',   season: 'xmas' },
+    { value: 'snowfall', label: '✦❅✦',   display: '✦ ❅ ✦ ❅ ✦',   season: 'xmas' },
+    { value: 'flurry',   label: '˚❄˚',   display: '· ˚ ❄ ˚ ·',   season: 'xmas' },
   ]
 
   const RECEIPT_THEMES = [
@@ -506,7 +511,67 @@ export default function Home() {
     { name: '인디고', bg: '#EEF0F8', text: '#1A1E5C' },
     { name: '세이지', bg: '#EFF3EC', text: '#1E3320' },
     { name: '샌드', bg: '#F5EFE6', text: '#3D2E1A' },
+    // 크리스마스 한정 — frame이 있으면 영수증 바깥에 테두리가 둘러짐
+    { name: '체크', bg: '#FDFBF7', text: '#1E4D2B', season: 'xmas',
+      frame: { bg: '#FDFBF7', color: '#A3261F', band: 'check' } },
+    { name: '리본', bg: '#FDFBF7', text: '#A3261F', season: 'xmas',
+      frame: { bg: '#1E4D2B', color: '#FDFBF7', band: 'scallop' } },
+    { name: '겨울밤', bg: '#1B2838', text: '#E8E2D0', season: 'xmas',
+      frame: { bg: '#0F1A24', color: '#8FA8B8', band: 'snow' } },
   ]
+
+  // 한정 테마 노출 기간: 12월 1일 ~ 12월 26일
+  // ?xmas=1 로 기간 밖에서도 확인 가능
+  const isXmasSeason = (() => {
+    if (typeof window !== 'undefined' && window.location.search.includes('xmas=1')) return true
+    const now = new Date()
+    return now.getMonth() === 11 && now.getDate() <= 26
+  })()
+  const seasonOK = (item) => !item.season || (item.season === 'xmas' && isXmasSeason)
+  // 한정 항목을 앞으로 당겨 눈에 띄게 배치
+  const visibleThemes = [
+    ...RECEIPT_THEMES.filter(t => t.season && seasonOK(t)),
+    ...RECEIPT_THEMES.filter(t => !t.season),
+  ]
+  const visibleDecos = [
+    ...RECEIPT_DECOS.filter(d => d.season && seasonOK(d)),
+    ...RECEIPT_DECOS.filter(d => !d.season),
+  ]
+  const [receiptFrame, setReceiptFrame] = useState(null)
+
+  // 프레임 상/하단 띠. html2canvas가 안전하게 그릴 수 있는 요소만 사용
+  // (repeating-gradient, mask, border-image는 저장 시 깨질 수 있어 쓰지 않음)
+  const renderBand = (f, key) => {
+    if (!f) return null
+    if (f.band === 'check') {
+      return (
+        <div key={key} style={{ padding: '5px 0' }}>
+          {[0, 1].map(row => (
+            <div key={row} style={{ display: 'flex', height: 7 }}>
+              {Array.from({ length: 22 }).map((_, i) => (
+                <div key={i} style={{ flex: 1, background: (i + row) % 2 === 0 ? f.color : f.color + '40' }} />
+              ))}
+            </div>
+          ))}
+        </div>
+      )
+    }
+    if (f.band === 'scallop') {
+      return (
+        <div key={key} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 3px' }}>
+          {Array.from({ length: 15 }).map((_, i) => (
+            <div key={i} style={{ width: 9, height: 9, borderRadius: '50%', background: f.color }} />
+          ))}
+        </div>
+      )
+    }
+    return (
+      <div key={key} style={{ textAlign: 'center', fontSize: 11, letterSpacing: '0.42em', color: f.color, padding: '7px 0', fontFamily: C.receipt }}>
+        ❄ ✦ ❄ ✦ ❄ ✦ ❄ ✦ ❄
+      </div>
+    )
+  }
+
   const [isAddingBook, setIsAddingBook] = useState(false)
   const [imgPreview, setImgPreview] = useState(null)
   const [errorModal, setErrorModal] = useState(false)
@@ -850,7 +915,7 @@ export default function Home() {
     if (!valid.length) return alert('명대사를 하나 이상 입력해주세요')
     const d = new Date()
     const dateStr = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`
-    const newReceipt = { id: Date.now(), date: dateStr, nickname, quotes: valid, bg: receiptBg, textColor: receiptText, deco: receiptDeco }
+    const newReceipt = { id: Date.now(), date: dateStr, nickname, quotes: valid, bg: receiptBg, textColor: receiptText, deco: receiptDeco, frame: receiptFrame }
     const updatedReceipts = [...selectedBook.receipts, newReceipt]
     const updated = books.map((b) => b.id === selectedBook.id ? { ...b, receipts: updatedReceipts } : b)
     setBooks(updated)
@@ -895,7 +960,7 @@ export default function Home() {
   const updateReceipt = async (receiptId) => {
     const updatedReceipts = selectedBook.receipts.map(r =>
       r.id === receiptId
-        ? { ...r, nickname, quotes: quotes.filter(q => q.text.trim()), bg: receiptBg, textColor: receiptText, deco: receiptDeco }
+        ? { ...r, nickname, quotes: quotes.filter(q => q.text.trim()), bg: receiptBg, textColor: receiptText, deco: receiptDeco, frame: receiptFrame }
         : r
     )
     const updated = books.map(b => b.id === selectedBook.id ? { ...b, receipts: updatedReceipts } : b)
@@ -1426,7 +1491,7 @@ export default function Home() {
 
         {/* 하단 */}
         <div style={{ textAlign: 'center', padding: '8px 0 32px', fontSize: 10, color: C.faint, fontFamily: C.font }}>
-          © kimsogenie · v.1.8.0
+          © kimsogenie · v.1.9.0
         </div>
       </div>
     )
@@ -1562,7 +1627,7 @@ export default function Home() {
         )}
 
         <div style={{ textAlign: 'center', padding: '24px 20px 8px', fontSize: 13, color: C.muted, fontFamily: C.mono, letterSpacing: '0.08em' }}>
-          © kimsogenie · v.1.8.0
+          © kimsogenie · v.1.9.0
         </div>
         <div style={{ textAlign: 'center', paddingBottom: 24 }}>
           <button onClick={() => setErrorModal(true)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 11, color: C.faint, fontFamily: C.mono, letterSpacing: '0.06em', textDecoration: 'underline' }}>
@@ -1986,6 +2051,7 @@ export default function Home() {
               setReceiptBg('#ffffff')
               setReceiptText('#1A1A1A')
               setReceiptDeco('default')
+              setReceiptFrame(null)
               setQuotes([{ text: '', page: '' }])
               setView('form')
             }} style={{ ...btnSolid, marginBottom: 16 }}>영수증 발급하기 →</button>
@@ -2006,6 +2072,7 @@ export default function Home() {
                       setReceiptBg(r.bg || '#ffffff')
                       setReceiptText(r.textColor || '#1A1A1A')
                       setReceiptDeco(r.deco || 'default')
+                      setReceiptFrame(r.frame || null)
                       setView('form')
                     }} style={{ fontSize: 13, color: C.muted, cursor: 'pointer', padding: '6px 8px', border: `0.5px solid ${C.borderMid}`, fontFamily: C.mono }}>✎ 수정</span>
                     <span onClick={() => deleteReceipt(r.id)} style={{ fontSize: 13, color: 'rgba(180,50,50,0.6)', cursor: 'pointer', padding: '6px 8px', border: '0.5px solid rgba(180,50,50,0.2)', fontFamily: C.mono }}>× 삭제</span>
@@ -2095,11 +2162,27 @@ export default function Home() {
           <input value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder="닉네임 입력" style={inputStyle} />
         </div>
         <div style={{ padding: '16px 20px', borderBottom: `0.5px solid ${C.border}` }}>
-          <div style={{ fontSize: 10, letterSpacing: '0.14em', color: C.muted, textTransform: 'uppercase', marginBottom: 12, fontFamily: C.mono }}>영수증 테마</div>
+          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 12 }}>
+            <div style={{ fontSize: 10, letterSpacing: '0.14em', color: C.muted, textTransform: 'uppercase', fontFamily: C.mono }}>영수증 테마</div>
+            {isXmasSeason && (
+              <div style={{ fontSize: 10, color: '#8B2026', fontFamily: C.font }}>
+                ❄ 겨울 한정 테마는 12/26까지
+              </div>
+            )}
+          </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-            {RECEIPT_THEMES.map((t) => (
-              <div key={t.name} onClick={() => { setReceiptBg(t.bg); setReceiptText(t.text) }}
-                style={{ background: t.bg, color: t.text, border: receiptBg === t.bg && receiptText === t.text ? `2px solid ${t.text}` : `1px solid rgba(0,0,0,0.1)`, borderRadius: 3, padding: '5px 10px', fontSize: 11, cursor: 'pointer', fontFamily: C.mono }}>
+            {visibleThemes.map((t) => (
+              <div key={t.name} onClick={() => {
+                  setReceiptBg(t.bg); setReceiptText(t.text); setReceiptFrame(t.frame || null)
+                  if (t.season && typeof gtag !== 'undefined') gtag('event', 'select_season_theme', { theme_name: t.name })
+                }}
+                style={{
+                  background: t.bg, color: t.text,
+                  border: receiptBg === t.bg && receiptText === t.text ? `2px solid ${t.text}` : `1px solid rgba(0,0,0,0.1)`,
+                  borderRadius: 3, padding: '5px 10px', fontSize: 11, cursor: 'pointer', fontFamily: C.mono,
+                  position: 'relative',
+                }}>
+                {t.season && <span style={{ marginRight: 4 }}>❄</span>}
                 {t.name}
               </div>
             ))}
@@ -2108,7 +2191,7 @@ export default function Home() {
           <div style={{ marginTop: 14 }}>
             <div style={{ fontSize: 10, letterSpacing: '0.1em', color: C.muted, fontFamily: C.mono, marginBottom: 8 }}>상단 장식</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {RECEIPT_DECOS.map(d => (
+              {visibleDecos.map(d => (
                 <button key={d.value} onClick={() => setReceiptDeco(d.value)} style={{
                   background: receiptDeco === d.value ? C.text : 'transparent',
                   color: receiptDeco === d.value ? C.bg : C.text,
@@ -2163,6 +2246,7 @@ export default function Home() {
     const rText = r.textColor || '#1A1A1A'
     const rMuted = rText + '99'
     const decoDisplay = RECEIPT_DECOS.find(d => d.value === r.deco)?.display || '° ✦ ☆ ✦ °'
+    const rFrame = r.frame || null
     const idx = b.receipts.findIndex((x) => x.id === r.id)
     const orderNum = `#${String(idx + 1).padStart(4, '0')}`
     const cardNum = `**** **** **** ${1000 + (r.id % 9000)}`
@@ -2187,7 +2271,15 @@ export default function Home() {
           </div>
         )}
         <div style={{ padding: 20 }}>
-          <div ref={receiptRef} style={{ background: rBg, border: `0.5px solid rgba(0,0,0,0.08)`, borderRadius: 3, padding: '28px 20px', fontFamily: C.receipt }}>
+          <div ref={receiptRef} style={{
+            background: rFrame ? rFrame.bg : rBg,
+            border: `0.5px solid rgba(0,0,0,0.08)`,
+            borderRadius: 3,
+            padding: rFrame ? '4px 9px 9px' : 0,
+            fontFamily: C.receipt,
+          }}>
+            {renderBand(rFrame, 'top')}
+            <div style={{ background: rBg, padding: '28px 20px', fontFamily: C.receipt }}>
             {/* 상단 장식 */}
             <div style={{ textAlign: 'center', fontSize: 13, letterSpacing: '0.3em', color: rMuted, marginBottom: 18 }}>{decoDisplay}</div>
             {/* 책 제목 크게 */}
@@ -2223,9 +2315,11 @@ export default function Home() {
             </div>
             {/* 바코드 */}
             <div style={{ borderTop: `1px dashed ${rText}33`, marginTop: 12, paddingTop: 16 }}>
-              <Barcode seed={r.id} />
+              <Barcode seed={r.id} color={rText} />
               <div style={{ textAlign: 'center', fontSize: 9, letterSpacing: '0.2em', color: rMuted, marginTop: 10 }}>THANK YOU FOR READING!</div>
             </div>
+            </div>
+            {renderBand(rFrame, 'bottom')}
           </div>
           <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <button onClick={saveAsImage} style={btnSolid}>이미지로 저장하기 ↓</button>
